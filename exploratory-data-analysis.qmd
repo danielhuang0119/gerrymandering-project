@@ -5,24 +5,70 @@ format: typst
 
 ### Question 1
 
-Put your question here.
+### What is the range of total sizes of the precincts?
 
 ### Answer 1
 
-Put your answer here.
+```{r}
+library(tidyverse)
+library(here)
+clean_votes <- read_csv(here("data", "g24_precinct_votes_clean.csv"))
+
+clean_votes |>
+  ggplot(aes(x = TOTVOTE)) +
+  geom_histogram(bins = 70, fill = "blue", alpha = 0.7) + 
+  scale_x_log10() + 
+  labs(title = "Distribution of Precint Sizes (Total Votes)",
+        x = "Total Votes (Log Scale)", 
+        y = "Number of Precints"
+  )
+
+summary(clean_votes$TOTVOTE)
+
+```
 
 ### Question 2
 
-Put your question here.
+Which races were the biggest blowouts?
 
 ### Answer 2
 
-Put your answer here.
+```{r}
+district_margins <- clean_votes |>
+  group_by(CDDIST) |>
+  summarize(
+    dem_votes = sum(CNGDEM01, CNGDEM02, na.rm = TRUE),
+    rep_votes = sum(CNGREP01, CNGREP02, na.rm = TRUE),
+    .groups = 'drop'
+  ) |>
+  mutate(
+    margin = abs(dem_votes - rep_votes)
+  )
+
+biggest_blowouts <- district_margins |>
+  arrange(desc(margin))
+
+head(biggest_blowouts, 5)
+```
 
 ### Question 3
 
-Put your question here.
+Which precinct had the closest race (aka the smallest vote margin)?
 
 ### Answer 3
 
-Put your answer here.
+
+```{r}
+precinct_margins <- clean_votes |>
+  mutate(
+    dem_votes = coalesce(CNGDEM01, 0) + coalesce(CNGDEM02, 0),
+    rep_votes = coalesce(CNGREP01, 0) + coalesce(CNGREP02, 0)
+  ) |>
+  mutate(
+    margin = abs(dem_votes - rep_votes)
+  ) |>
+  select(SVPREC_KEY, CDDIST, dem_votes, rep_votes, margin) |>
+  arrange(margin)
+
+head(precinct_margins, 5)
+```

@@ -1,6 +1,7 @@
 ---
 title: "Practice Worksheet: Gerrymandering"
 format: typst
+author: Daniel Huang - 3040047845
 ---
 
 Recall the 3 quantitative approaches to measuring gerrymandering discussed in lecture:\
@@ -33,7 +34,20 @@ votes <- tibble(District = 1:5,
 Calculate the mean-median score associated with this particular district breakdown of votes.
 
 ```{r}
-# add code for Q1 here
+d_votes <- c(62, 55, 44, 47, 46)
+r_votes <- c(38, 45, 56, 53, 54)
+
+total_votes <- d_votes + r_votes
+
+mean_d_votes <- sum(d_votes) / sum(total_votes)
+
+prop_d_per_district <- d_votes / total_votes
+median_d_votes <- median(prop_d_per_district)
+
+mean_median_score <- mean_d_votes - median_d_votes
+
+print(paste("Mean-median score: ", mean_median_score))
+
 ```
 
 ### Q2. Efficiency Gap
@@ -44,5 +58,21 @@ Calculate the Efficiency Gap (EG) associated with this particular district break
 
 
 ```{r}
-# add code for Q2 here
+helper <- function(a_votes, b_votes){
+    total_votes <- a_votes + b_votes
+    win_threshold <- (total_votes / 2) + 1
+
+    wasted_a <- ifelse(a_votes > b_votes,     
+            a_votes - win_threshold,
+        a_votes)
+}
+
+
+wasted_d <- helper(d_votes, r_votes)
+wasted_r <- helper(r_votes, d_votes)
+
+efficiency_gap <- ( sum(wasted_r) - sum(wasted_d) ) / sum(total_votes)
+
+print(paste("Efficiency Gap: ", efficiency_gap))
+
 ```

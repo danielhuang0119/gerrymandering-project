@@ -5,7 +5,62 @@ format: typst
 
 ### 2024 Election Results and the 2024 District Map
 
+```{r}
+library(tidyverse)
+library(here) 
 
+clean_votes <- read.csv("data/g24_precinct_votes_clean.csv")
+
+
+district_votes <- clean_votes |>
+  group_by(CDDIST) |>
+  summarize(
+    d_votes = sum(coalesce(CNGDEM01, 0), coalesce(CNGDEM02, 0), na.rm = TRUE),
+    r_votes = sum(coalesce(CNGREP01, 0), coalesce(CNGREP02, 0), na.rm = TRUE),
+    .groups = 'drop'
+  ) |>
+  mutate(total_votes = d_votes + r_votes)
+head(district_votes)
+
+
+district_votes <- district_votes |>
+  mutate(d_share = d_votes / total_votes)
+
+mean_d_share <- sum(district_votes$d_votes) / sum(district_votes$total_votes)
+
+median_d_share <- median(district_votes$d_share, na.rm = TRUE)
+
+mean_median_score <- mean_d_share - median_d_share
+
+
+
+calculate_wasted_votes <- function(a_votes, b_votes) {
+  
+  total_dist_votes <- a_votes + b_votes
+  
+  win_threshold <- floor(total_dist_votes / 2) + 1
+  
+  wasted_a <- ifelse(a_votes > b_votes,     
+                     a_votes - win_threshold,
+                     a_votes)              
+  return(wasted_a)
+}
+
+
+district_votes <- district_votes %>%
+  mutate(
+    wasted_d = calculate_wasted_votes(d_votes, r_votes),
+    wasted_r = calculate_wasted_votes(r_votes, d_votes)
+  )
+
+total_wasted_d <- sum(district_votes$wasted_d, na.rm = TRUE)
+total_wasted_r <- sum(district_votes$wasted_r, na.rm = TRUE)
+
+total_votes_all <- sum(district_votes$total_votes, na.rm = TRUE)
+efficiency_gap <- (total_wasted_r - total_wasted_d) / total_votes_all
+
+print(paste("Efficiency Gap (2024):", efficiency_gap))
+```
 
 ### 2024 Election Results and the proposed 2025 District Map
 
