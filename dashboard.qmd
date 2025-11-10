@@ -3,3 +3,175 @@ title: Dashboard
 format: dashboard
 ---
 
+```{r}
+#| label: setup
+#| message: false
+#| warning: false
+
+library(tidyverse)
+library(sf)
+library(leaflet)
+library(gt)
+library(here)
+library(gt)
+library(scales) 
+
+#| label: "Load and Process Data"
+
+votes_2024_precinct <- read_csv(here("data", "g24_precinct_votes_clean.csv"))
+district_votes_2025 <- read_csv(here("data", "g24_votes_by_2025_districts.csv"))
+precinct_map_2024 <- st_read('data/shapefiles/srprec_state_g24_v01_shp.shp', quiet = TRUE)
+
+district_map_2025 <- st_read('data/shapefiles/AB604.shp', quiet = TRUE)
+
+calculate_wasted_votes <- function(a_votes, b_votes) {
+  total_dist_votes <- a_votes + b_votes
+  win_threshold <- floor(total_dist_votes / 2) + 1
+  wasted_a <- ifelse(a_votes > b_votes,
+                     a_votes - win_threshold,
+                     a_votes)
+  return(wasted_a)
+}
+
+
+district_votes_2024 <- votes_2024_precinct |>
+  group_by(CDDIST) |>
+  summarize(
+    d_votes = sum(coalesce(CNGDEM01, 0), coalesce(CNGDEM02, 0), na.rm = TRUE),
+    r_votes = sum(coalesce(CNGREP01, 0), coalesce(CNGREP02, 0), na.rm = TRUE)
+  ) |>
+  mutate(
+    total_votes = d_votes + r_votes,
+    d_share = d_votes / total_votes,
+    winner = ifelse(d_votes > r_votes, "D", "R"),
+    wasted_d = calculate_wasted_votes(d_votes, r_votes),
+    wasted_r = calculate_wasted_votes(r_votes, d_votes)
+  )
+
+mean_d_share_2024 <- sum(district_votes_2024$d_votes) / 
+  sum(district_votes_2024$total_votes)
+median_d_share_2024 <- median(district_votes_2024$d_share, na.rm = TRUE)
+mm_2024 <- mean_d_share_2024 - median_d_share_2024
+
+eg_2024 <- (sum(district_votes_2024$wasted_r, na.rm = TRUE) - 
+  sum(district_votes_2024$wasted_d, na.rm = TRUE)) / 
+  sum(district_votes_2024$total_votes, na.rm = TRUE)
+
+seats_2024 <- district_votes_2024 |>
+  count(winner) |>
+  pivot_wider(names_from = winner, values_from = n, values_fill = 0)
+
+district_votes_2025 <- district_votes_2025 |>
+  mutate(
+    total_votes = d_votes + r_votes,
+    d_share = d_votes / total_votes,
+    winner = ifelse(d_votes > r_votes, "D", "R"),
+    wasted_d = calculate_wasted_votes(d_votes, r_votes),
+    wasted_r = calculate_wasted_votes(r_votes, d_votes)
+  )
+
+mean_d_share_2025 <- sum(district_votes_2025$d_votes) / 
+  sum(district_votes_2025$total_votes)
+median_d_share_2025 <- median(district_votes_2025$d_share, na.rm = TRUE)
+mm_2025 <- mean_d_share_2025 - median_d_share_2025
+
+eg_2025 <- (sum(district_votes_2025$wasted_r, na.rm = TRUE) - 
+  sum(district_votes_2025$wasted_d, na.rm = TRUE)) / 
+  sum(district_votes_2025$total_votes, na.rm = TRUE)
+
+seats_2025 <- district_votes_2025 |>
+  count(winner) |>
+  pivot_wider(names_from = winner, values_from = n, values_fill = 0)
+
+summary_data <- tibble(
+  Metric = c("Mean-Median Score", "Efficiency Gap", "Democratic Seats", "Republican Seats"),
+  `2024 Map` = c(
+    round(mm_2024, 3), 
+    round(eg_2024, 3), 
+    seats_2024$D, 
+    seats_2024$R
+  ),
+  `2025 Map (Hypothetical)` = c(
+    round(mm_2025, 3), 
+    round(eg_2025, 3), 
+    seats_2025$D, 
+    seats_2025$R
+  )
+)
+
+summary_table <- summary_data |>
+  gt() |>
+  tab_header(
+    title = "Partisan Advantage Metrics"
+  ) |>
+  fmt_percent(
+    columns = c(`2024 Map`, `2025 Map (Hypothetical)`),
+    rows = 2,
+    decimals = 1
+  )
+
+#| label: "Prepare Maps"
+
+precinct_district_lookup <- votes_2024_precinct |>
+  distinct(SVPREC, CDDIST)
+
+CA_ALBERS_CRS <- 3310 
+
+precinct_map_2024_clean <- precinct_map_2024 |>
+  st_transform(CA_ALBERS_CRS) |>
+  st_set_precision(1) |>
+  st_make_valid() |>
+  st_collection_extract("POLYGON")
+
+precinct_map_with_cd <- precinct_map_2024_clean |>
+  left_join(precinct_district_lookup, by = c("SRPREC" = "SVPREC")) |>
+  filter(!is.na(CDDIST))
+
+map_2024 <- precinct_map_with_cd |>
+  group_by(CDDIST) |>
+  summarize() |> 
+  left_join(district_votes_2024, by = "CDDIST") |>
+  st_transform(4326)
+
+map_2025 <- district_map_2025 |>
+  left_join(district_votes_2025, by = c("DISTRICT" = "CDDIST_2025")) |>
+  st_transform(4326)
+
+party_pal <- colorFactor(c("blue", "red"), domain = c("D", "R"))
+```
+
+
+
+```{r}
+#| label: "Render 2024 Map"
+leaflet(map_2024) |>
+  addProviderTiles("CartoDB.Positron") |>
+  addPolygons(
+    fillColor = ~party_pal(winner),
+    fillOpacity = 0.7,
+    stroke = TRUE,
+    weight = 1,
+    color = "white",
+    label = ~paste("District:", CDDIST)
+  )
+```
+
+
+Summary Statistics
+```{r}
+#| label: "Render Summary Table"
+summary_table
+```
+
+## Row
+
+Methodology
+This analysis uses precinct level 2024 election data from the California Statewide Database, which was provided in the project link.
+
+The 2024 Map metrics are based on the actual 2024 congressional district results.
+
+The 2025 Map metrics are based on a hypothetical scenario using Approach A. Votes from 2024 precincts were allocated to the new 2025 districts based on the percentage of geographic area that overlapped.
+
+Mean-Median Score: A positive score suggests a bias against Party D.
+
+Efficiency Gap: A positive score suggests a bias against Party R. A negative score suggests a bias against Party D.
